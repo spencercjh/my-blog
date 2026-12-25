@@ -231,6 +231,7 @@ L1 在 C 上完全 Ready 后，`agentgateway` 自动恢复 B + C 双路接流；
 
 - [NVIDIA/k8s-test-infra (Mokka)](https://github.com/NVIDIA/k8s-test-infra) 模拟 NVML 设备和驱动接口，支持 NRI 和故障注入。上层直接跑真实的 HAMi `device-plugin`、`scheduler` 和为了 Demo 开发的闭源的健康控制器，完全不用改业务代码去迁就 mock。
 - [kserve/kserve](https://github.com/kserve/kserve) 负责托管大模型和小模型的推理服务（`LLMInferenceService` / `InferenceService`），把副本部署、就绪探针和故障后的重建流程收口在统一的 Kubernetes CRD 上。
+- [llm-d/llm-d-inference-sim](https://github.com/llm-d/llm-d-inference-sim) 用来模拟 vLLM 推理服务，无需真实 GPU 和模型权重即可提供 OpenAI 兼容接口与健康探针，直接跑在 KServe 推理容器里承接网关的持续请求。
 - [agentgateway/agentgateway](https://github.com/agentgateway/agentgateway) 承担大模型推理网关的角色，根据健康状态在副本故障时第一时间摘流、把请求切到健康节点，等新副本完全 Ready 后再自动恢复流量。
 - [koordinator-sh/koordinator](https://github.com/koordinator-sh/koordinator) 用其中的 `koord-descheduler` 配合 CRD `PodMigrationJob` 执行单次、可控的小模型副本迁移，为受影响的大模型腾出整组 8 卡空间。
 
