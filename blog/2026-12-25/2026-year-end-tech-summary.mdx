@@ -1,0 +1,338 @@
+---
+title: 2026 年终技术总结
+description: 一些值得和大家分享的技术实践
+slug: 2026-year-end-tech-summary
+tags: [ai, backend-dev, Kubernetes, open-source, Linux, small-talk]
+hide_table_of_contents: false
+authors: [spencercjh]
+---
+
+import raftArchImg from './assets/github-work-assistant-with-raft-and-stamp.png';
+import vibeUsageImg from './assets/vibe-usage-2026.png';
+
+# 2026 年终技术总结
+
+一些值得和大家分享的技术实践。
+
+主要是下半年的，因为上半年，乃至 25 年下半年都没干什么正事。
+
+在一个 telegram channel 里看到这句话：在这里可以说一些推文说不清楚但不值得写博客的内容。
+
+我现在就集中整理一些这样的内容到博客。
+
+本文 AI 含量为 0，我在高铁上手敲的。
+
+<!-- truncate -->
+
+## 文档工程实践
+
+这里的文档 **不是** repo 里的开发文档。
+
+### 产物信息同步
+
+一个 Docusaurus 文档站的“软件中心”[页面](https://docs.dynamia.ai/zh/docs/software)，陈列 10+ 个组件的版本信息和获取方式。组件之间有组合/依赖关系，如何让这个页面上的信息“永不过时”呢？
+
+```mermaid
+flowchart LR
+  Up[上游发版] --> Sync[自动对账与校验]
+  Sync --> Cat[(data/software/*.json)]
+  Cat --> Web[对外：软件中心与公开 API]
+  Cat --> Docs[对内：飞书文档同步 Skills]
+  Docs --> Pub[人工审阅 → 站点文档 / PDF]
+```
+
+### 多渠道分发文档
+
+文档的单一信源放哪儿？Git 还是飞书文档？考虑到非技术人员的使用成本，以及“酷炫”的“[同步块](https://www.feishu.cn/hc/zh-CN/articles/479618550246-%E5%9C%A8%E6%96%87%E6%A1%A3%E4%B8%AD%E4%BD%BF%E7%94%A8%E5%90%8C%E6%AD%A5%E5%9D%97)”，我们选择了飞书文档作为文档的唯一信源。
+
+以飞书文档为单一信源，如何高效分发？
+
+#### 飞书文档一大坑
+
+先说飞书文档导出的“巨大”缺陷。
+
+| 导出链路         | 导出格式 | 发现的问题                                                                                                                                                                                         | 带来的后果                                                                                                              |
+| ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 飞书文档网页     | PDF      | 1. 不支持同步块：被同步的同步块导出结果会直接出现 `同步块 [该内容不支持导出查看]` <br /> 2. agent 使用 lark-cli 调用 docs_ai 接口创建的文档导出后会在文末出现 `（注：内容由 AI 生成，请谨慎参考）` | 1. 带同步块的文档无法导出 PDF <br /> 2. AI 创建的文档导出以后还需要编辑才能用                                           |
+| 飞书文档网页     | markdown | 1. 不支持高亮块：变成普通加粗 <br /> 2. 不支持画板：直接为空 <br /> 3. 不支持同步块：变成 html                                                                                                     | 1. 无法用于 markdown 站点                                                                                               |
+| lark-cli/OpenAPI | PDF      | 1. 不支持同步块：被同步的同步块导出结果会直接出现 `同步块 [该内容不支持导出查看]` <br /> 2. agent 使用 lark-cli 调用 docs_ai 接口创建的文档导出后会在文末出现 `（注：内容由 AI 生成，请谨慎参考）` | 1. 带同步块的文档无法导出 PDF <br /> 2. AI 创建的文档导出以后还需要编辑才能用 <br /> 3. 无法直接用于自动化分发 PDF 文件 |
+| lark-cli/OpenAPI | markdown | 1. 不支持高亮块：变成普通加粗 <br /> 2. 不支持画板：直接为空 <br /> 3. 不支持同步块：变成 html <br /> 4. 图片以链接形式存在，链接有过期时间                                                        | 1. 无法用于 markdown 站点 <br /> 2. 无法直接用于自动化分发 markdown 文件                                                |
+
+因此我们选择使用 [feishu-docx](https://github.com/leemysw/feishu-docx) 来导出文档。并且在内部做了多次培训，提醒所有人如果文档里包括特殊元素，就要考虑使用 [feishu-docx](https://github.com/leemysw/feishu-docx) 来导出文档。对外输出操作手册，最好使用 Markdown 而不是 PDF，客户拿着 PDF 复制命令极容易出问题。我和另一位同事给这个项目做了不少贡献。
+
+第二坑就是这个看起来很酷的“同步块”。lark-cli/OpenAPI 不能直接新建同步块引用，只能人先在网页上操作，再让 Agent 回读校验。还好后面 codex 的 computer-use 和 ego-lite 出来了，agent 可以直接用浏览器操作同步块。
+
+#### 分发
+
+上面提过了，主要靠 skill 让 AI 改写并做半自动分发。
+
+#### 总结
+
+应该用程序做的事情：提取结构化数据，跑固定不变的流程。
+
+适合让 AI 替代人做的事情：更新飞书文档，核对飞书文档与 Docusaurus、PDF 文件的差异，检查有没有正确使用飞书文档同步块。
+
+## AI Native Mono repo 落地
+
+12 月在公司里主导了一次重大技术重构，把一个老的涉及 Kubernetes 业务的 Web 项目用新的工具链、技术选型完全重写了，功能照搬。
+
+很多公司估计都有类似的项目：
+
+- Protobuf 依赖管理还停留在“祖传脚本”和进 Git 的 `third_party`。
+- 根本不愿意投入时间与精力写明白 Protobuf（也没那个必要），但不高兴迁走。
+- 根本不愿意投入时间与精力弄明白 gRPC，但又不高兴迁走。
+- 基于 grpc-gateway 写 HTTP 服务，项目分层混乱，复杂，连个正儿八经框架都没有，也不知道用。
+- go、helm 等工具链都在靠祖传脚本缝合。风格/内容照搬 Kubernetes 社区，用成熟工具不用还在跑脚本。（比如 golangci-lint 已经非常强大了，诸如 package import 名称约束这样的事情不用再写脚本了）
+- 没有文档。
+- CI 很慢。
+- 不会搞 mono repo，前后端有 gap。
+
+这种项目 AI 来了都烧心。
+
+我引入了 [Huma](https://github.com/danielgtaylor/huma) 并尽可能地解决这些问题。
+
+### 单一信源
+
+- mono repo
+- **后端使用 [Huma](https://github.com/danielgtaylor/huma) 组织项目。** Go 定义 API，生成 OpenAPI。前端用 [hey-api](https://github.com/hey-api/hey-api) 生成 API SDK。避免额外 CI/CD 流程，版本冲突。
+- 数据库查询由 `sqlc` 生成强类型 `pgx/v5` 代码。
+- 直接在 repo 内维护开发环境的 helmfile，helmfile 就是上游组件依赖信息。开发集群 master node 就是 GitHub runner 所在机器，代码合入后就自动部署。升级失败就马上修复。
+- 所有自研 Helm Chart、Umbrella Chart 和上游依赖组件版本都直接声明在 helmfile 和各 Chart.yaml 中，让 AI 排查底座行为或升级依赖时有唯一、可信的锁定版本依据。
+
+### 上下文工程
+
+- 渐进式指令加载：各级目录都按需放 `AGENTS.md`。
+- 维护 `decisions.md` 避免不必要的重复返工。
+- 增加 CI 检查所有文档的尺寸大小，文档长了就要拆分。
+- 拒绝各种形式的 `MEMORY.md`，这应该是 agent 本地的文件，而非 repo 内的。
+- 禁止在开发需求的 PR 里随手修改 AGENTS.md，以试图绕过约束。
+
+### skills 工程
+
+使用 skill 并在 AGENTS.md 作引导，指导 agent 更好地完成下列工作。
+
+- 合规开发前端页面。
+- 新增一个 API。
+- 用 repo 内的 helmfile 在本地（orbstack kubernetes/k3s）搭建测试环境。
+- 写出人类迅速抓住重点的 PR 测试报告，涉及前端改动需要带截图，需要覆盖主要功能点。
+- nightly 审查并改正破坏规则的代码，移除无效/低效的测试或文档。前者要求追完调用链并先排除已有门禁能拦住的误报，且引入独立只读 reviewer 复核。后者引入不同厂商模型的“反删派”交叉复核，必须同时满足“净减行数”和“替代保障”，且明确把复述实现、重复测编译器或 OpenAPI 已保障结构的测试列为删除对象。这也是 GPT 模型最会拉的 💩。
+
+### 质量把控
+
+- 必须：提交 PR 前，本地集群测试。
+- 按需：PR 合入前，Azure 上无 GPU 的多 K3s 集群测试。
+- 必须：PR 合入后自动发布，在 GCP 带 GPU 的开发集群验证并把测试报告发回 PR，由人工最终确认验收（失败立即修复或回滚）。
+- 各种静态检查：包含复杂 PromQL 查询的 PrometheusRule、SQL、应用镜像和 Helm Chart。
+
+### 高效
+
+- 开 8C64G 的（白嫖）机器用于 GitHub runner 和 K3s 测试集群，PR 检查时间 P90 控制在 3 分钟内。极致优化，每个 agent 等 CI 的时间积少成多，人等得都烦躁。
+- 合了就部署，一个 PR 一个 PR 验证问题，避免按起葫芦浮起瓢。
+- goose sql 版本文件使用时间戳，而不是序号，避免并行 PR 冲突。
+
+## Agentic coding Workflow
+
+在 11 月底订阅了 Gemini 后，我找到了一种适合目前状况的开发流程。不局限于 Web 项目，所有项目都能跑。
+
+基本参考 [tison](https://x.com/tison1096) 的 [夜天之书 #127 Gemini 4 实现了 Agentic 软件工程](https://mp.weixin.qq.com/s/CHN8nv1RHyXz03Np8KsJiQ)，我在 [Lody.ai](https://lody.ai/) 和 [Amp](https://ampcode.com/) 上分别开发了类似的 skill，以实现下面的流程：
+
+1. Gemini 模型和人类沟通并串联 Agent 工作。
+2. Claude 模型、GPT 模型、替补 Grok 4.7 审核方案。
+3. 汇总各方意见后（他们之间会有拉扯），Gemini 让人类介入拍板一些事情。
+4. 无误后 Gemini 只留最有价值的文档到 docs/design。
+5. 分派给 GPT 模型开始实现。特别地，Gemini 模型会指明改动文件位置和关键方法，避免 GPT 到处拉屎和乱写测试。
+6. 实现完成后，Gemini 模型和 Grok 4.7 做本地 code review，拉扯到他们满意。
+7. 提交并推送，创建 Draft PR。让 codex bot 点赞 👍。过程中 Gemini 需要把关，避免陷入无尽改动。Gemini 模型会让 GPT 模型使用 skill codex-review-loop 去处理 codex review 意见。
+8. 并行地，Gemini 会制定测试方案让 terra/helium 模型完成本地集群/远端 K3s 集群测试。
+9. codex bot 点赞 👍 或 Gemini 认为没有必要再修改后将 PR 转为 ready for review 状态。
+10. 人类按需介入并提出意见，Gemini 安排修复。
+11. PR 合入，自动/手工部署。人类指挥 Gemini 在部署完的开发环境开展验证工作，并把测试结果发回 PR 评论区。
+
+## “接盘” [norwoodj/helm-docs](https://github.com/norwoodj/helm-docs)
+
+其实还不能算“接盘”，因为我现在只是接过了维护工作，repo owner 甚至不舍得给我一个 admin 权限……
+
+`helm-docs` 是一个生成 Helm chart values.yaml 里字段说明的 CLI 工具。
+
+通过这样的 YAML 注释
+
+```yaml
+service:
+  # -- Port exposed by the service
+  port: 8080
+```
+
+生成这样的表格
+
+| Key          | Type | Default | Description                 |
+| ------------ | ---- | ------- | --------------------------- |
+| service.port | int  | `8080`  | Port exposed by the service |
+
+它的“唯一”竞品是 [bitnami/readme-generator-for-helm](https://github.com/bitnami/readme-generator-for-helm)。
+
+[![Star History Chart](https://api.star-history.com/chart?repos=norwoodj/helm-docs%2Cbitnami/readme-generator-for-helm&type=date&legend=top-left)](https://www.star-history.com/?repos=norwoodj%2Fhelm-docs%2Cbitnami%2Freadme-generator-for-helm&type=date&legend=top-left)
+
+2 个我都用过，个人认为 helm-docs 更好用。但这 2 个项目都凉了。
+
+今年 9 月 helm-docs 社区开始出现人群聚集，要求增加 maintainer。
+
+![helm-docs 社区询问项目是否仍在维护](./assets/helm-docs-is-project-alive.png)
+
+在我的“持续骚扰”下，owner 在十月底给我开了权限，从此失踪……
+
+![helm-docs owner 邀请成为 collaborator 后失踪](./assets/helm-docs-collaborator-invite.png)
+
+这个项目是 GPL-3.0 license 的，这个情况下竟然还有这么多人敢用，只能说对大部分人来说 license 这东西就是废纸吧。
+
+我不是一个天天写 Helm Chart 的“臭运维”。在前 AI 时代，我在这个领域也没有太多深入的经验。所以到目前为止，我的贡献比较克制：
+
+- 全量 PR relicense：对目前还开着的 PR，要求 PR 作者同意自己的贡献将以 Apache 2.0 License 合入。例：[helm-docs#336](https://github.com/norwoodj/helm-docs/pull/336#issuecomment-7306734492)。
+- 征集全量 contributor relicense 同意：我不是项目 owner，要想让项目合规地 relicense，我觉得得先走民主程序 [helm-docs#373](https://github.com/norwoodj/helm-docs/issues/373)。仓库从首提交就是 GPL-3.0 且没有 CLA，哪怕拿到写权限，想移交给其他社区（比如 Helm），也不能直接改 license。存量增量齐头并进，这么做参考了 [orhun/git-cliff 的 relicense 过程](https://github.com/orhun/git-cliff/issues/165)。
+- 全面升级依赖，发布流程等。
+- 帮助愿意处理 relicense 的 PR 作者合入他们的 PR。例：[helm-docs#310](https://github.com/norwoodj/helm-docs/pull/310)、[helm-docs#313](https://github.com/norwoodj/helm-docs/pull/313)。
+- 关闭过时的 PR 和 issue。
+- 增加 skill，解决 agent 使用过程中碰到的问题。
+
+helm-docs 这个项目其实还是挺小众的，只有 2000 不到的 star，竟然也有机器人刷 PR 的，也不知道背后的人类是怎么想的。例：[helm-docs#372](https://github.com/norwoodj/helm-docs/issues/372#issuecomment-8001901284)、[helm-docs#400](https://github.com/norwoodj/helm-docs/pull/400)、[helm-docs#394](https://github.com/norwoodj/helm-docs/pull/394)。
+
+## GPU 故障自愈 Demo
+
+客户想要一个 GPU 卡故障后受损服务抢占低优先级 workload 完成迁移自愈的 demo（注意是 Demo）。
+
+> 虽然我没有在大厂 GPU 团队待过，但我感觉这应该是个比较成熟的能力了。腾讯云的 GPU 服务就开源了这些能力。
+>
+> 以下图片是 AI 生成的动画 Gif 里截取出来的，做了脱敏处理（选取了 10 步中的 6 个关键帧）。
+
+![01 双副本正常运行](./assets/gpu-reschedule-01-normal.png)
+
+初始态：节点 A、B 各跑一个占 8 卡的大模型副本（L1、L2），节点 C 跑两个各占 1 卡的小模型副本（S1、S2），留着 6 张空卡。
+
+![02 A 故障，网关摘除 L1 流量](./assets/gpu-reschedule-02-fault-drain.png)
+
+用 Mokka 给节点 A 注入 `Xid 79` 故障，控制器把 L1 标为不健康后，`agentgateway` 第一时间摘掉 L1 的流量，请求全切到 B 上的 L2。
+
+![05 移除故障副本，保护节点 C](./assets/gpu-reschedule-03-protect-release.png)
+
+一次批准恢复计划后，先给节点 C 上保护锁（防止新任务进来抢卡），再驱逐 A 上的故障副本 L1，腾出 7 张健康卡准备接小模型。
+
+![07 其他任务被挡在 C 之外](./assets/gpu-reschedule-04-exclusive-guard.png)
+
+小模型开始往 A 迁的过程中，并发进来的任务 X 尝试调度到 C，会被排他保护挡在外面——这是我们在多次测试中发现的竞争问题：如果 C 只是在等 8 卡预留而没有排他保护，刚释放的 GPU 会被其他 Pod 抢走。
+
+![09 C 的整组 8 卡已预留](./assets/gpu-reschedule-05-reserve-8gpu.png)
+
+两个小模型 S1、S2 都在 A 上就绪后，节点 C 腾出完整的 8 张空卡并进入预留态，只放行恢复计划指定的 L1 进来重建。
+
+![10 恢复完成：大小模型各双副本](./assets/gpu-reschedule-06-recovered.png)
+
+L1 在 C 上完全 Ready 后，`agentgateway` 自动恢复 B + C 双路接流；最终大、小模型各双副本，整个观测窗口内网关探测全是 HTTP 200。
+
+这样一个 Demo，一张真实的 GPU 都不要（我们也掏不出那么多钱弄出多节点和那么多卡），只需要以下几个组件：
+
+- [NVIDIA/k8s-test-infra (Mokka)](https://github.com/NVIDIA/k8s-test-infra) 模拟 NVML 设备和驱动接口，支持 NRI 和故障注入。上层直接跑真实的 HAMi `device-plugin`、`scheduler` 和为了 Demo 开发的闭源的健康控制器，完全不用改业务代码去迁就 mock。
+- [kserve/kserve](https://github.com/kserve/kserve) 负责托管大模型和小模型的推理服务（`LLMInferenceService` / `InferenceService`），把副本部署、就绪探针和故障后的重建流程收口在统一的 Kubernetes CRD 上。
+- [agentgateway/agentgateway](https://github.com/agentgateway/agentgateway) 承担大模型推理网关的角色，根据健康状态在副本故障时第一时间摘流、把请求切到健康节点，等新副本完全 Ready 后再自动恢复流量。
+- [koordinator-sh/koordinator](https://github.com/koordinator-sh/koordinator) 用其中的 `koord-descheduler` 配合 CRD `PodMigrationJob` 执行单次、可控的小模型副本迁移，为受影响的大模型腾出整组 8 卡空间。
+
+不知道大公司是怎么做这方面工作的，这也是在 toB 软件的 startup 工作的弊端吧，多的不说了……
+
+## GitHub 事件驱动的 Agent 协作
+
+> 这个 [项目](https://github.com/spencercjh/github-work-assistant) 我全程没有打开 IDE 扫过代码。
+>
+> 以下图表都是 AI 完成的。我使用 skill 把 mermaid 转成了更好看的 [tldraw](https://www.tldraw.com/)。
+
+我有至少 3 个内部闭源项目需要定期同步上游开源项目。这个过程如果在上游发版后人再依靠 AI 一次完成，是很痛苦的。一是留给我们的时间会很少，短时间甚至都没那么多 token 用（全同步代码了其他事情怎么办 😂）。因此，我依托 [Raft](https://raft.build/zh-cn/)，实现了一个 [自动同步机制](https://github.com/spencercjh/github-work-assistant)。人类只要在 PR 上点 Approve 或者提评论意见，agent 就能把大部分事情做了。Raft 正式发布 [Stamp](https://raft.build/resources/blog/hello-stamp/) 后，通知人类点 Approve 的过程更流畅丝滑，更容易聚焦关键信息了。
+
+Go 程序 github-work-assistant 核心思路跟前面「文档工程实践」一样：**确定性的事情留给程序逻辑，需要判断的事情再交给 Agent**。
+
+- 本地跑一个 Go 采集进程，**本身完全不调模型**，只复用已有的 `gh` 登录轮询 GitHub Notifications / Issue / PR / CI，把快照和待发事件幂等落库，再通过出站 HTTPS 送到 Raft 频道。感谢 Raft 团队，这一过程使用 Raft External Agent 很容易，不用造太多轮子，AI 自己看文档都能搞定。
+- 频道里挂多个执行 Agent **竞争认领** 任务：谁先抢到谁一直跟到底，落选的静默结束，不重试也不另建任务；后续评论和 CI 变化全部追加回同一个讨论区。
+- 发送和执行分开记账，未配置授权的仓库默认只读；只有人批准过写权限的仓库，Agent 才会在 PR 上自己改代码、跑测试、回评论，等人类最后点 Approve。
+
+<p>
+  <img
+    src={raftArchImg}
+    alt="github-work-assistant-with-raft-and-stamp"
+    loading="lazy"
+    decoding="async"
+    style={{
+      background: '#fff',
+      padding: 12,
+      borderRadius: 8,
+      width: '100%',
+      height: 'auto',
+      display: 'block',
+    }}
+  />
+</p>
+
+当然这套东西也不是万能的。**事件驱动意味着每次触发都在烧 token**，不是所有项目都值得这么做。[dynamia-ai/accelerator-artifacts](https://github.com/dynamia-ai/accelerator-artifacts) 就不值得，一段时间集中处理一次就行。
+
+## 其他
+
+### 震惊瘫坐：AI 帮我查了 2 次主机 OOM & OS crash
+
+- 第一次是驱动版本太老，导致 NVIDIA 驱动的 [Unified Virtual Memory](https://docs.nvidia.com/ai-enterprise/release-8/latest/infra-software/vgpu/features/uvm.html)，UVM 的主机内存消耗没有正确计入 cgroup，导致内存泄露。
+- 第二次是某个 ssh 隧道 systemd --user 匿名内存涨到了 40+ GiB。这次缺少现场没有排查出根因。
+
+### 震惊瘫坐：AI 全面接管了我的 Surge、OpenClash profile
+
+服务商提供的规则实在是太烂了，这年头模型厂商风控愈发严格，且不说出口 IP 干不干净了，这路由规则，域名解析的方式都不对，怎么搞得好 AI 呢！
+
+国内的站点用国内的 DoH，国外的站点用海外的 DoH，一般订阅规则不会有这样的逻辑。
+
+### sandbox
+
+**我这边完全用不到 agent sandbox**，因为享受了云厂商 Azure/GCP/AWS 的 startup credit，我几乎有用不完的 non-GPU VM 资源。GitHub runner、agent workspace 都可以用大规格的长期驻留 VM 来承接。不过这意味着我需要运维机器，保证他们始终可用。感谢 Raft，我可以让一个 agent 角色每天定时做清理，他会在 `#all` 里向其他 agent 确认相关资源是否可以释放。
+
+但这可能是某种程度上的“资源诅咒”。
+
+### 消耗 Tokens
+
+**我不认为我们应该竭力把每个周期的 tokens 全部用完。如果没事干，就应该去享受生活，陪伴家人。**
+
+因此，我对手机上操作 coding agent 并不感冒，基本只有工作日中午的时候会用 iOS Lody.ai 和 iOS Raft。
+
+今天又上传了一次 [vibefriends.com](https://vibefriends.com) 用量数据。**但这些数据没有太多价值，我在 11 月底换了一次电脑！之前的用量只有 VM 上跑 Raft 的还留着。**
+
+<p>
+  <img
+    src={vibeUsageImg}
+    alt="Vibe Usage 2026 年度用量统计"
+    loading="lazy"
+    decoding="async"
+    style={{ maxWidth: 380, width: '100%', height: 'auto', display: 'block' }}
+  />
+</p>
+
+### 最后的碎碎念
+
+- 现在已经没有太多空间给开源项目的文档站了：没有人愿意读，我也没有空参与，社区也不想 review 机器写的裹脚布。我之前的坚持有点像堂吉诃德。也不知道什么时候再静下心来像写这篇文章一样写社区的技术文档了。
+- 很多人把脑子交给了 AI，他们注定会被淘汰。
+- 让 AI 开发自己完全不了解的事情是叫“许愿式编程”吧？我拒绝在商业软件上搞“许愿式编程”，对大家都没好处。
+
+## 又混一年
+
+今年我换了三家公司：
+
+- 在加密货币交易所 Gate 中台维护 Go 框架和中间件，满足老板的 AI 提效许愿。
+- 在上海国企仪电智算做云管平台开发，待了一个月就跑了。
+- 在密瓜智能维护 HAMi，做推理平台。
+
+行业变化得太快，去年年底的“主动求变”现在看来就是个笑话，还不如践行“大睡理论”，开开心心拿哔哩哔哩的裁员赔偿金。
+
+这一年，我成熟了太多。只有事才能让人快速成长。
+
+那个开飞度的赛车手，已经不见踪影了。
+
+---
+
+<SponsorIframe
+  src="https://github.com/sponsors/spencercjh/card"
+  title="Sponsor spencercjh"
+  width={600}
+  height={225}
+  style={{ borderRadius: 6, overflow: 'hidden' }}
+  allow=" payment *; clipboard-read; clipboard-write "
+/>

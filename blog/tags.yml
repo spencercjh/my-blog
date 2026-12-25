@@ -22,3 +22,7 @@ small-talk:
   label: 'small-talk'
   permalink: '/small-talk'
   description: '闲聊'
+ai:
+  label: 'AI'
+  permalink: '/ai'
+  description: 'AI 与 Agent 工程实践与思考'
